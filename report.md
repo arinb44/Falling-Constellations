@@ -1,5 +1,5 @@
 # Swarm report: cursor distortion and rotating constellations
-**Run:** 20261231-cursor-and-spin · **Date:** 2026-12-31 · **Status:** Awaiting confirmation
+**Run:** 20261231-cursor-and-spin · **Date:** 2026-12-31 · **Status:** Complete (confirmed by user on 2026-12-31)
 
 ## Result
 Branch `swarm/20261231-cursor-and-spin` (dabdf7b). The cursor shoves nearby stars outward and along the swipe, and they spring back. Every figure turns once per 20-60 s, either way.
