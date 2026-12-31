@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { makeConstellation, targetCount, brightestIndex, makeInk, INK_CREAM, INK_GOLD, lineWidthFor, gapFor,
-  starIn, fullyOnScreen, edgeProgress, STAR_STAGGER, STAR_FADE, SCREEN_MARGIN } from '../src/constellation.js';
+  starIn, fullyOnScreen, edgeProgress, STAR_STAGGER, STAR_FADE, SCREEN_MARGIN, SPIN_PERIOD } from '../src/constellation.js';
 import { SIZE_CLASSES } from '../src/sprites.js';
 
 const RUNS = 300;
@@ -143,4 +143,17 @@ test('each figure puts its diffraction spike on its brightest star', () => {
     expect(c.pts[c.spike].cls).toBeLessThanOrEqual(1);
   }
   expect(brightestIndex([{ cls: 2 }, { cls: 0 }, { cls: 0 }])).toBe(1);   // first on a tie
+});
+
+test('every figure turns once per 20–60 s, in both directions', () => {
+  expect(SPIN_PERIOD).toEqual([20, 60]);
+  let left = 0, right = 0;
+  for (let r = 0; r < 1000; r++) {
+    const { rotSpeed } = makeConstellation(0, 0, false);
+    expect(Math.abs(rotSpeed)).toBeGreaterThanOrEqual(2 * Math.PI / 60);
+    expect(Math.abs(rotSpeed)).toBeLessThanOrEqual(2 * Math.PI / 20);
+    if (rotSpeed < 0) left++; else right++;
+  }
+  expect(left).toBeGreaterThan(0);
+  expect(right).toBeGreaterThan(0);
 });

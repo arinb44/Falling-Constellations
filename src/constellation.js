@@ -1,6 +1,7 @@
 /* ---------- constellation generator ---------- */
-import { rand, randInt, pick, smooth, clamp01, easeInOutCubic } from './util.js';
+import { TAU, rand, randInt, pick, smooth, clamp01, easeInOutCubic } from './util.js';
 import { SIZE_CLASSES, pickClass } from './sprites.js';
+import { bendAt, lensTouches } from './cursor.js';
 
 /* ---------- Atlas ink: one cream/gold ink with a slight per-figure shift ---------- */
 export const INK_CREAM = [238, 226, 198];
@@ -9,6 +10,9 @@ export function makeInk(m = rand(0.25, 0.65)) {
   const c = INK_CREAM.map((v, i) => Math.round(v + (INK_GOLD[i] - v) * m));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
+
+// Seconds per turn; each figure spins at its own steady rate, either way round.
+export const SPIN_PERIOD = [20, 60];
 
 // `now` is the sim clock from main; `isAuto` marks figures the spawner owns (clicks are not).
 export function makeConstellation(x, y, atTop, now = 0, isAuto = true) {
@@ -51,12 +55,13 @@ export function makeConstellation(x, y, atTop, now = 0, isAuto = true) {
   const depth = rand(0.55, 1.35);
   return {
     pts, edges, ink: makeInk(), isAuto, spike,
-    // projected screen points, allocated once and rewritten every frame
-    P: pts.map(p => ({ x: 0, y: 0, cls: p.cls, ph: p.ph })),
+    // projected screen points, allocated once and rewritten every frame:
+    // ox, oy where the star belongs; x, y where it is drawn, after the cursor's lens
+    P: pts.map(p => ({ x: 0, y: 0, ox: 0, oy: 0, cls: p.cls, ph: p.ph })),
     x, y: atTop ? -160 * depth : y,
     depth, vy: 16 + 30 * depth + rand(-4, 4),
     swayAmp: rand(8, 28), swayFreq: rand(0.15, 0.4), swayPh: Math.random() * 6.28, baseX: x,
-    rot: rand(0, 6.283), rotSpeed: rand(-0.05, 0.05),
+    rot: rand(0, 6.283), rotSpeed: (Math.random() < 0.5 ? -TAU : TAU) / rand(SPIN_PERIOD[0], SPIN_PERIOD[1]),
     born: now, drawIn: rand(2, 4), linesAt: -1
   };
 }
@@ -107,6 +112,33 @@ export function brightestIndex(pts) {
   return best;
 }
 
+// A line in reach of the lens is a polyline of bent points, trimmed along its length so it keeps
+// its gaps at the displaced stars. The scratch arrays are shared by every line.
+const BEND_STEPS = 12;
+const bx = new Float64Array(BEND_STEPS + 1), by = new Float64Array(BEND_STEPS + 1);
+function strokeBent(ctx, cur, A, B, ga, gb, e) {
+  let L = 0;
+  for (let k = 0; k <= BEND_STEPS; k++) {
+    const u = k / BEND_STEPS, x = A.ox + (B.ox - A.ox) * u, y = A.oy + (B.oy - A.oy) * u;
+    const m = bendAt(cur, x, y);
+    bx[k] = x + (x - cur.x) * m; by[k] = y + (y - cur.y) * m;
+    if (k > 0) L += Math.hypot(bx[k] - bx[k - 1], by[k] - by[k - 1]);
+  }
+  if (L <= ga + gb) return;
+  const end = ga + (L - ga - gb) * e;
+  let s = 0, drawing = false;
+  ctx.beginPath();
+  for (let k = 1; k <= BEND_STEPS; k++) {
+    const x = bx[k - 1], y = by[k - 1], dx = bx[k] - x, dy = by[k] - y, d = Math.hypot(dx, dy);
+    if (!drawing && s + d > ga) { const u = (ga - s) / d; ctx.moveTo(x + dx * u, y + dy * u); drawing = true; }
+    if (s + d >= end) { const u = (end - s) / d; ctx.lineTo(x + dx * u, y + dy * u); break; }
+    if (drawing) ctx.lineTo(bx[k], by[k]);
+    s += d;
+  }
+  ctx.stroke();
+}
+
+// `mouse` is the cursor state (parallax and lens).
 // `look` carries shared drawing state from main (the pre-rendered sprites).
 export function drawConstellation(ctx, view, c, t, dt, mouse, look) {
   const { H } = view;
@@ -125,13 +157,19 @@ export function drawConstellation(ctx, view, c, t, dt, mouse, look) {
   let minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < P.length; i++) {
     const p = pts[i], q = P[i];
-    q.x = c.x + (p.x * cos - p.y * sin) * s;
-    q.y = c.y + (p.x * sin + p.y * cos) * s;
-    if (q.y < minY) minY = q.y;
-    if (q.y > maxY) maxY = q.y;
+    const x = q.ox = c.x + (p.x * cos - p.y * sin) * s;
+    const y = q.oy = c.y + (p.x * sin + p.y * cos) * s;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    q.x = x; q.y = y;
+    if (mouse.gain > 0) {
+      const m = bendAt(mouse, x, y);
+      q.x += (x - mouse.x) * m; q.y += (y - mouse.y) * m;
+    }
   }
 
-  // lines wait until all the stars are in and the whole figure is on screen
+  // lines wait until all the stars are in and the whole figure is on screen;
+  // undisturbed positions, so the cursor cannot hold them back
   if (c.linesAt < 0 && age >= (P.length - 1) * STAR_STAGGER + STAR_FADE && fullyOnScreen(minY, maxY, H)) c.linesAt = t;
 
   // engraved lines grow in one after another
@@ -146,8 +184,9 @@ export function drawConstellation(ctx, view, c, t, dt, mouse, look) {
       const e = edgeProgress(prog, i, n);
       if (e <= 0) break;                       // later edges start later still
       const A = P[E[i][0]], B = P[E[i][1]];
-      const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy);
       const ga = gapFor(A.cls, s), gb = gapFor(B.cls, s);
+      if (lensTouches(mouse, A.ox, A.oy, B.ox, B.oy)) { strokeBent(ctx, mouse, A, B, ga, gb, e); continue; }
+      const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy);
       if (L <= ga + gb) continue;
       const ux = dx / L, uy = dy / L, run = (L - ga - gb) * e;
       const x0 = A.x + ux * ga, y0 = A.y + uy * ga;

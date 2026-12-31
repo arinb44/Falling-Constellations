@@ -2,6 +2,7 @@
 import { rand } from './util.js';
 import { fitStars, drawStars } from './starfield.js';
 import { makeConstellation, targetCount, countAuto, recycle, drawConstellation } from './constellation.js';
+import { createCursor, moveCursor, releaseCursor, updateCursor } from './cursor.js';
 import { maybeShoot, drawShooters } from './shooters.js';
 import { buildSprites, buildSpike } from './sprites.js';
 import { createField, drawFieldBack, drawFieldDust } from './sky/field.js';
@@ -61,9 +62,14 @@ function populate() {
 }
 
 /* ---------- input / resize ---------- */
-const mouse = { px: 0 };
-addEventListener('mousemove', e => { mouse.px = (e.clientX / view.W - 0.5) * 2; });
+// Mouse, pen and the first finger all steer the lens. A finger releases it on lift or cancel:
+// the browser follows both with pointerleave, as it does when the mouse leaves the window.
+const mouse = createCursor();
+const follow = e => { if (e.isPrimary) moveCursor(mouse, e.clientX, e.clientY, view.W); };
+addEventListener('pointermove', follow);
+document.documentElement.addEventListener('pointerleave', e => { if (e.isPrimary) releaseCursor(mouse); });
 canvas.addEventListener('pointerdown', e => {
+  follow(e);
   cons.push(makeConstellation(e.clientX, e.clientY, false, clock, false));
   hint.style.opacity = 0;
 });
@@ -125,6 +131,7 @@ function frame(now) {
   recycle(cons, H);
   if (countAuto(cons) < targetCount(view) && Math.random() < dt * 2.2) cons.push(makeConstellation(rand(80, W - 80), 0, true, t));
 
+  updateCursor(mouse, dt);
   for (let i = 0; i < cons.length; i++) drawConstellation(ctx, view, cons[i], t, dt, mouse, look);
   maybeShoot(view, dt); drawShooters(ctx, view, dt);
 
