@@ -31,19 +31,20 @@ To test context loss, in the console: `document.getElementById('gl').getContext(
 bun test
 ```
 
-Unit tests live in `test/` and use Bun's built-in runner. They cover the pure logic: easing, the constellation generator, sprites, the far field, the galaxy orbit model (including that the arms never wind up), the arm structure bake, the tone map and bloom sizes, grading, shooting-star trails, the quality controller, the live nebula life cycle, distant-galaxy spin and shimmer, cluster twinkle and swirl, the H-II knot life cycle, diffraction spikes and the Atlas grid. Shaders and the look are checked by eye in a browser.
+Unit tests live in `test/` and use Bun's built-in runner. They cover the pure logic: easing, the constellation generator and its rotation, the cursor wake, sprites, the far field, the galaxy orbit model (including that the arms never wind up), the arm structure bake, the tone map and bloom sizes, grading, shooting-star trails, the quality controller, the live nebula life cycle, distant-galaxy spin and shimmer, cluster twinkle and swirl, the H-II knot life cycle, diffraction spikes and the Atlas grid. Shaders and the look are checked by eye in a browser.
 
 ## Layout
 
 ```
 index.html              page: style, two stacked canvases (#gl behind, #c on top), hint, module script
 scripts/serve.js        Bun static server for local runs
-src/main.js             loop, resize, input, visibility pause, device tuning, context loss, debug readout
+src/main.js             loop, resize, pointer input, visibility pause, device tuning, context loss, debug readout
 src/util.js             rand, pick, smooth, gauss, easing
 src/debug.js            frame-time stats and readout (?debug)
 src/quality.js          phone base scale and adaptive-quality controller (pure)
 src/sprites.js          pre-rendered star glow sprites, 4 size classes, diffraction spike
 src/constellation.js    generator (pure) and Atlas drawing
+src/cursor.js           cursor wake: swept pointer path and per-star damped springs (pure)
 src/grid.js             faint Atlas coordinate grid, pre-rendered once per resize
 src/shooters.js         shooting stars: pooled, blue streaks with a lingering trail
 src/starfield.js        far stars, 2D fallback only
@@ -93,7 +94,16 @@ Then bloom (13-tap downsample with a Karis average on the first step, 3×3 tent 
 
 The GPU only rotates them. The 140 knots live in `knots.js`: in clumps of 1–3, each clump fades in over 2.5 s, glows 8–20 s while sliding along its arm at 3–5 px/s (on the arm spiral dθ/dr = TWIST, the way the stars orbit), fades out over 2.5 s, and is reborn on another outer edge. `KNOT_VS` computes position and fade from the clock; the CPU rewrites only a reborn clump's slots.
 
-**Constellations.** 5–11 stars placed by rejection sampling. A minimum spanning tree plus 0–2 loop edges keeps every figure connected without tangles. One cream/gold ink and 4 graded size classes come from pre-rendered sprites. Lines are thin, engraved-style, with gaps at the stars. The brightest star of each figure carries a faint upright 4-point diffraction spike (one pre-rendered sprite). Stars fade in one by one; lines ease in once the whole figure is on screen. `targetCount = max(5, round(W / 130))`; click-spawned ones don't count toward it.
+**Constellations.** 5–11 stars placed by rejection sampling. A minimum spanning tree plus 0–2 loop edges keeps every figure connected without tangles. One cream/gold ink and 4 graded size classes come from pre-rendered sprites. Lines are thin, engraved-style, with gaps at the stars. The brightest star of each figure carries a faint upright 4-point diffraction spike (one pre-rendered sprite). Stars fade in one by one; lines ease in once the whole figure is on screen. `targetCount = max(5, round(W / 130))`; click-spawned ones don't count toward it. Every figure turns as it falls, once per 20–60 s, either way.
+
+**Cursor wake** (`cursor.js`). Each star is a small mass on an underdamped spring tied to its undisturbed position; the spring state (`ox, oy, vx, vy`) lives on the figure's projected points.
+- **Per frame:** `stepCursor` runs once, taking the path the pointer swept since the last frame and the spring's exact solution for `dt`. `pushStar` then moves each star, and lines are drawn between the displaced stars.
+- **Moving:** the shove (outward plus along the swipe) is integrated over the part of the path within reach, so it depends on distance travelled rather than frame rate, and fast swipes skip no star.
+- **Resting:** a still cursor holds a small push that eases in and out as it enters and leaves.
+- **Limits:** forces are measured from undisturbed positions and drawn offsets level off below `WAKE.MAX`, so it cannot run away. The "whole figure on screen" test for the lines also uses undisturbed positions.
+- **Input:** pointer events cover mouse, pen and the first finger (`touch-action: none` on `#c`, released on lift or cancel). Hiding the tab lets go of the cursor, and a pointer that arrives anew starts a fresh path, so nothing sweeps across from an old position. The sideways parallax eases towards the pointer.
+
+Only the constellations react; the background and shooting stars do not.
 
 ## Device tuning
 
@@ -125,6 +135,13 @@ The GPU only rotates them. The 140 knots live in `knots.js`: in clumps of 1–3,
 | Atlas grid | `GRID` in `grid.js` | parallels every 0.26 H, meridians every 6°, alpha 0.055 |
 | Shooting-star trail | `FLIGHT`, `LINGER` in `shooters.js` | 0.8 s, 1.0 s |
 | Fall speed | `vy = 16 + 30*depth` in `constellation.js` | 16 to 60 px/s |
+| Rotation | `SPIN_PERIOD` in `constellation.js` | 20–60 s per turn |
+| Cursor reach | `WAKE.RADIUS`, `WAKE.SOFT` in `cursor.js` | 170 px, 20 px |
+| Cursor shove | `WAKE.PUSH` (outward), `WAKE.DRAG` (along the swipe) | 3.6, 2.6 px/s per px travelled |
+| Resting push | `WAKE.REST`, `WAKE.EASE_IN`, `WAKE.EASE_OUT` | 18 px, 0.12 s, 0.25 s |
+| Star springs | `WAKE.FREQ`, `WAKE.DAMP` | 7 rad/s, 0.32 (under 1 wobbles) |
+| Wake limits | `WAKE.MAX_SPEED`, `WAKE.MAX` | 900 px/s, 90 px |
+| Parallax easing | `PARALLAX_EASE` in `main.js` | 0.12 s |
 | Density | `targetCount` (`W/130`) | about 9 |
 | Quality thresholds | `Q` in `quality.js` | 20 ms down, 17.5 ms up |
 

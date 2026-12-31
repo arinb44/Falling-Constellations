@@ -1,6 +1,7 @@
 /* ---------- constellation generator ---------- */
-import { rand, randInt, pick, smooth, clamp01, easeInOutCubic } from './util.js';
+import { TAU, rand, randInt, pick, smooth, clamp01, easeInOutCubic } from './util.js';
 import { SIZE_CLASSES, pickClass } from './sprites.js';
+import { pushStar } from './cursor.js';
 
 /* ---------- Atlas ink: one cream/gold ink with a slight per-figure shift ---------- */
 export const INK_CREAM = [238, 226, 198];
@@ -9,6 +10,8 @@ export function makeInk(m = rand(0.25, 0.65)) {
   const c = INK_CREAM.map((v, i) => Math.round(v + (INK_GOLD[i] - v) * m));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
+
+export const SPIN_PERIOD = [20, 60];   // seconds per turn, either way
 
 // `now` is the sim clock from main; `isAuto` marks figures the spawner owns (clicks are not).
 export function makeConstellation(x, y, atTop, now = 0, isAuto = true) {
@@ -51,12 +54,12 @@ export function makeConstellation(x, y, atTop, now = 0, isAuto = true) {
   const depth = rand(0.55, 1.35);
   return {
     pts, edges, ink: makeInk(), isAuto, spike,
-    // projected screen points, allocated once and rewritten every frame
-    P: pts.map(p => ({ x: 0, y: 0, cls: p.cls, ph: p.ph })),
+    // projected screen points (x, y) and their cursor springs, allocated once and rewritten every frame
+    P: pts.map(p => ({ x: 0, y: 0, ox: 0, oy: 0, vx: 0, vy: 0, cls: p.cls, ph: p.ph })),
     x, y: atTop ? -160 * depth : y,
     depth, vy: 16 + 30 * depth + rand(-4, 4),
     swayAmp: rand(8, 28), swayFreq: rand(0.15, 0.4), swayPh: Math.random() * 6.28, baseX: x,
-    rot: rand(0, 6.283), rotSpeed: rand(-0.05, 0.05),
+    rot: rand(0, 6.283), rotSpeed: (Math.random() < 0.5 ? -1 : 1) * TAU / rand(SPIN_PERIOD[0], SPIN_PERIOD[1]),
     born: now, drawIn: rand(2, 4), linesAt: -1
   };
 }
@@ -107,8 +110,9 @@ export function brightestIndex(pts) {
   return best;
 }
 
-// `look` carries shared drawing state from main (the pre-rendered sprites).
-export function drawConstellation(ctx, view, c, t, dt, mouse, look) {
+// `look` carries shared drawing state from main (the pre-rendered sprites);
+// `cursor` is the stepped cursor from cursor.js (none: stars stay on their undisturbed positions).
+export function drawConstellation(ctx, view, c, t, dt, mouse, look, cursor = null) {
   const { H } = view;
   c.y += c.vy * dt;
   c.rot += c.rotSpeed * dt;
@@ -129,6 +133,7 @@ export function drawConstellation(ctx, view, c, t, dt, mouse, look) {
     q.y = c.y + (p.x * sin + p.y * cos) * s;
     if (q.y < minY) minY = q.y;
     if (q.y > maxY) maxY = q.y;
+    if (cursor) pushStar(cursor, q);           // after the bounds: the cursor must not hold the lines back
   }
 
   // lines wait until all the stars are in and the whole figure is on screen

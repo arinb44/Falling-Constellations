@@ -10,7 +10,7 @@
 <style>
   html, body { margin: 0; height: 100%; background: #02030a; overflow: hidden; }
   canvas { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; }
-  #c { cursor: crosshair; }          /* transparent 2D layer over the WebGL back layer */
+  #c { cursor: crosshair; touch-action: none; }   /* transparent 2D layer over the WebGL back layer; drags push stars, never scroll */
   #gl { background: #02030a; }       /* shows while the WebGL context is lost */
   #hint {
     position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);

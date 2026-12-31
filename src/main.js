@@ -9,6 +9,7 @@ import { createBackLayer } from './galaxy/gl.js';
 import { createFrameStats, mountReadout } from './debug.js';
 import { baseScale, createQuality } from './quality.js';
 import { createGrid } from './grid.js';
+import { createCursor, moveCursor, releaseCursor, stepCursor } from './cursor.js';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -61,8 +62,20 @@ function populate() {
 }
 
 /* ---------- input / resize ---------- */
-const mouse = { px: 0 };
-addEventListener('mousemove', e => { mouse.px = (e.clientX / view.W - 0.5) * 2; });
+// The cursor is the mouse, the pen or the first finger. A lifted finger leaves the page, like a mouse does.
+const cursor = createCursor();
+const mouse = { px: 0, to: 0 };   // sideways parallax, eased so a tap or a re-entry does not jolt the figures
+const PARALLAX_EASE = 0.12;       // time constant, s
+function track(e) {
+  if (!e.isPrimary) return;
+  moveCursor(cursor, e.clientX, e.clientY, e.pointerId);
+  mouse.to = (e.clientX / view.W - 0.5) * 2;
+}
+addEventListener('pointermove', track);
+addEventListener('pointerdown', track);
+addEventListener('pointerup', e => { if (e.pointerType === 'touch') releaseCursor(cursor, e.pointerId); });
+addEventListener('pointercancel', e => releaseCursor(cursor, e.pointerId));
+document.documentElement.addEventListener('pointerleave', e => releaseCursor(cursor, e.pointerId));
 canvas.addEventListener('pointerdown', e => {
   cons.push(makeConstellation(e.clientX, e.clientY, false, clock, false));
   hint.style.opacity = 0;
@@ -125,7 +138,9 @@ function frame(now) {
   recycle(cons, H);
   if (countAuto(cons) < targetCount(view) && Math.random() < dt * 2.2) cons.push(makeConstellation(rand(80, W - 80), 0, true, t));
 
-  for (let i = 0; i < cons.length; i++) drawConstellation(ctx, view, cons[i], t, dt, mouse, look);
+  stepCursor(cursor, dt);
+  mouse.px += (mouse.to - mouse.px) * (1 - Math.exp(-dt / PARALLAX_EASE));
+  for (let i = 0; i < cons.length; i++) drawConstellation(ctx, view, cons[i], t, dt, mouse, look, cursor);
   maybeShoot(view, dt); drawShooters(ctx, view, dt);
 
   if (burnMs) { const end = performance.now() + burnMs; while (performance.now() < end); }
@@ -141,7 +156,8 @@ function frame(now) {
 // visibilitychange can report "visible" while the loop is already running; never run two loops
 function start() { cancelAnimationFrame(rafId); last = performance.now(); rafId = requestAnimationFrame(frame); }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) cancelAnimationFrame(rafId);
+  // let go of the cursor too: it may come back anywhere, and must not sweep across the figures
+  if (document.hidden) { cancelAnimationFrame(rafId); releaseCursor(cursor); }
   else start();
 });
 
