@@ -31,7 +31,7 @@ To test context loss, in the console: `document.getElementById('gl').getContext(
 bun test
 ```
 
-Unit tests live in `test/` and use Bun's built-in runner. They cover the pure logic: easing, the constellation generator, sprites, the far field, the galaxy orbit model (including that the arms never wind up), the arm structure bake, the tone map and bloom sizes, grading, shooting-star trails, the quality controller, the live nebula life cycle, distant-galaxy spin and shimmer, cluster twinkle and swirl, the H-II knot life cycle, diffraction spikes and the Atlas grid. Shaders and the look are checked by eye in a browser.
+Unit tests live in `test/` and use Bun's built-in runner. They cover the pure logic: easing, the constellation generator, sprites, the far field, the galaxy orbit model (including that the arms never wind up), the arm structure bake, the tone map and bloom sizes, grading, shooting-star trails, the cursor whirlpool and figure spin, the quality controller, the live nebula life cycle, distant-galaxy spin and shimmer, cluster twinkle and swirl, the H-II knot life cycle, diffraction spikes and the Atlas grid. Shaders and the look are checked by eye in a browser.
 
 ## Layout
 
@@ -44,6 +44,7 @@ src/debug.js            frame-time stats and readout (?debug)
 src/quality.js          phone base scale and adaptive-quality controller (pure)
 src/sprites.js          pre-rendered star glow sprites, 4 size classes, diffraction spike
 src/constellation.js    generator (pure) and Atlas drawing
+src/cursor.js           cursor whirlpool: twirls nearby stars, spins figures it swipes past (pure)
 src/grid.js             faint Atlas coordinate grid, pre-rendered once per resize
 src/shooters.js         shooting stars: pooled, blue streaks with a lingering trail
 src/starfield.js        far stars, 2D fallback only
@@ -93,7 +94,14 @@ Then bloom (13-tap downsample with a Karis average on the first step, 3×3 tent 
 
 The GPU only rotates them. The 140 knots live in `knots.js`: in clumps of 1–3, each clump fades in over 2.5 s, glows 8–20 s while sliding along its arm at 3–5 px/s (on the arm spiral dθ/dr = TWIST, the way the stars orbit), fades out over 2.5 s, and is reborn on another outer edge. `KNOT_VS` computes position and fade from the clock; the CPU rewrites only a reborn clump's slots.
 
-**Constellations.** 5–11 stars placed by rejection sampling. A minimum spanning tree plus 0–2 loop edges keeps every figure connected without tangles. One cream/gold ink and 4 graded size classes come from pre-rendered sprites. Lines are thin, engraved-style, with gaps at the stars. The brightest star of each figure carries a faint upright 4-point diffraction spike (one pre-rendered sprite). Stars fade in one by one; lines ease in once the whole figure is on screen. `targetCount = max(5, round(W / 130))`; click-spawned ones don't count toward it.
+**Constellations.** 5–11 stars placed by rejection sampling. A minimum spanning tree plus 0–2 loop edges keeps every figure connected without tangles. One cream/gold ink and 4 graded size classes come from pre-rendered sprites. Lines are thin, engraved-style, with gaps at the stars. The brightest star of each figure carries a faint upright 4-point diffraction spike (one pre-rendered sprite). Stars fade in one by one; lines ease in once the whole figure is on screen. `targetCount = max(5, round(W / 130))`; click-spawned ones don't count toward it. Every figure turns as it falls, once per 20–60 s, either way.
+
+**Cursor whirlpool** (`cursor.js`). The cursor stirs the constellations and nothing else. Pointer events only record a position; `updateCursor` runs once per frame and works out travel, speed and an eased presence (0 outside the window, 1 inside).
+- **Twirl:** each star near the cursor is pulled to its own place turned about the cursor. The angle is largest at the cursor and exactly 0 at `VORTEX.REACH`. It grows with cursor speed and settles to a small twirl at rest. The whirlpool turns the way the cursor last circled. Each star follows on a damped spring (`ox`, `oy` in `c.P`), so nothing pops.
+- **Spin:** a swipe past a figure's centre adds angular velocity (`c.spin`, lever arm × travel) on top of `rotSpeed`. It is capped and dies away in under 3 s; the angle gained stays.
+- **Fast swipes:** both effects use the closest point on the frame's path, so a fast cursor doesn't skip over stars.
+- **Drawing:** lines run between the displaced stars. The gate that starts the lines uses undisturbed positions, so the cursor can't hold it back.
+- **Input:** a touch drag works like the mouse and lets go on lift or cancel (`touch-action: none` on `#c`). Hiding the tab also lets go. The sideways parallax is eased, so entering at the far edge doesn't jump.
 
 ## Device tuning
 
@@ -125,6 +133,12 @@ The GPU only rotates them. The 140 knots live in `knots.js`: in clumps of 1–3,
 | Atlas grid | `GRID` in `grid.js` | parallels every 0.26 H, meridians every 6°, alpha 0.055 |
 | Shooting-star trail | `FLIGHT`, `LINGER` in `shooters.js` | 0.8 s, 1.0 s |
 | Fall speed | `vy = 16 + 30*depth` in `constellation.js` | 16 to 60 px/s |
+| Figure rotation | `TURN_PERIOD` in `constellation.js` | 20–60 s per turn, either way |
+| Cursor twirl | `VORTEX.TWIST`, `VORTEX.REACH` in `cursor.js` | 0.95 rad at the cursor, 0 at 210 px |
+| Twirl vs cursor speed | `VORTEX.FULL_SPEED`, `VORTEX.REST` | full at 450 px/s, 16% at rest |
+| Twirl easing | `VORTEX.ENTER`, `LEAVE`, `RISE`, `CALM` | 0.18, 0.28, 0.07, 0.45 s |
+| Star spring | `VORTEX.SPRING`, `VORTEX.DAMPING` | 9 rad/s, 0.72 |
+| Swipe spin | `TORQUE.GAIN`, `TORQUE.REACH`, `TORQUE.MAX`, `TORQUE.DECAY` | 1.3e-4, 240 px, 1.8 rad/s, 0.5 s |
 | Density | `targetCount` (`W/130`) | about 9 |
 | Quality thresholds | `Q` in `quality.js` | 20 ms down, 17.5 ms up |
 

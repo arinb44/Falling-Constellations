@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { makeConstellation, targetCount, brightestIndex, makeInk, INK_CREAM, INK_GOLD, lineWidthFor, gapFor,
-  starIn, fullyOnScreen, edgeProgress, STAR_STAGGER, STAR_FADE, SCREEN_MARGIN } from '../src/constellation.js';
+  TURN_PERIOD, starIn, fullyOnScreen, edgeProgress, STAR_STAGGER, STAR_FADE, SCREEN_MARGIN } from '../src/constellation.js';
 import { SIZE_CLASSES } from '../src/sprites.js';
 
 const RUNS = 300;
@@ -56,6 +56,20 @@ test('depth, speed and spawn position follow the prototype rules', () => {
     expect(c.y).toBeCloseTo(-160 * c.depth);
     expect(makeConstellation(100, 200, false).y).toBe(200);
   }
+});
+
+test('every figure turns, one turn per 20–60 s, in both directions', () => {
+  expect(TURN_PERIOD).toEqual([20, 60]);
+  let cw = 0;
+  for (let r = 0; r < 1000; r++) {
+    const c = makeConstellation(0, 0, false), w = Math.abs(c.rotSpeed);
+    expect(w).toBeGreaterThanOrEqual(2 * Math.PI / 60);
+    expect(w).toBeLessThanOrEqual(2 * Math.PI / 20);
+    expect(c.spin).toBe(0);
+    if (c.rotSpeed > 0) cw++;
+  }
+  expect(cw).toBeGreaterThan(300);
+  expect(cw).toBeLessThan(700);
 });
 
 test('targetCount scales with width with a floor of 5', () => {

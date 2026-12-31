@@ -2,6 +2,7 @@
 import { rand } from './util.js';
 import { fitStars, drawStars } from './starfield.js';
 import { makeConstellation, targetCount, countAuto, recycle, drawConstellation } from './constellation.js';
+import { createCursor, moveCursor, releaseCursor, updateCursor } from './cursor.js';
 import { maybeShoot, drawShooters } from './shooters.js';
 import { buildSprites, buildSpike } from './sprites.js';
 import { createField, drawFieldBack, drawFieldDust } from './sky/field.js';
@@ -61,9 +62,16 @@ function populate() {
 }
 
 /* ---------- input / resize ---------- */
-const mouse = { px: 0 };
-addEventListener('mousemove', e => { mouse.px = (e.clientX / view.W - 0.5) * 2; });
+// Mouse, pen and touch all stir the sky; with several fingers down, only the first one does.
+const mouse = createCursor();
+const track = e => { if (e.isPrimary) moveCursor(mouse, e.clientX, e.clientY, view.W); };
+const release = e => { if (e.isPrimary) releaseCursor(mouse); };
+addEventListener('pointermove', track);
+addEventListener('pointerup', e => { if (e.pointerType === 'touch') release(e); });
+addEventListener('pointercancel', release);
+document.documentElement.addEventListener('pointerleave', release);
 canvas.addEventListener('pointerdown', e => {
+  track(e);
   cons.push(makeConstellation(e.clientX, e.clientY, false, clock, false));
   hint.style.opacity = 0;
 });
@@ -125,6 +133,7 @@ function frame(now) {
   recycle(cons, H);
   if (countAuto(cons) < targetCount(view) && Math.random() < dt * 2.2) cons.push(makeConstellation(rand(80, W - 80), 0, true, t));
 
+  updateCursor(mouse, dt);
   for (let i = 0; i < cons.length; i++) drawConstellation(ctx, view, cons[i], t, dt, mouse, look);
   maybeShoot(view, dt); drawShooters(ctx, view, dt);
 
@@ -141,7 +150,8 @@ function frame(now) {
 // visibilitychange can report "visible" while the loop is already running; never run two loops
 function start() { cancelAnimationFrame(rafId); last = performance.now(); rafId = requestAnimationFrame(frame); }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) cancelAnimationFrame(rafId);
+  // let go of the cursor too, so coming back elsewhere on the page is not taken for a swipe
+  if (document.hidden) { cancelAnimationFrame(rafId); releaseCursor(mouse); }
   else start();
 });
 
