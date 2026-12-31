@@ -11,4 +11,4 @@
 ## Next step
 None; the run is complete. The result is on swarm/20261231-cursor-and-spin (dabdf7b).
 ## Waiting on the user
-Whether to merge into main or open a pull request, and whether to clean up the worktrees.
+Whether to clean up the worktrees. Merged into main on 2026-12-31 (dabdf7b).
